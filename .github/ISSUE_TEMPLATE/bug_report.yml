@@ -36,7 +36,7 @@ body:
       description: Select which mod loader you are using.
       options:
         - NeoForge
-        - Forge 
+        - Forge
         - Fabric
         - Other (specify in description)
     validations:
@@ -45,8 +45,8 @@ body:
     id: mod_loader_version
     attributes:
       label: Mod loader version
-      description: Exact version of NeoForge.
-      placeholder: e.g. NeoForge 21.1.265
+      description: Exact version of NeoForge, Forge, or Fabric.
+      placeholder: e.g. NeoForge 21.1.265 / Forge 47.3.0 / Fabric Loader 0.15.11
     validations:
       required: true
   - type: input
@@ -54,7 +54,7 @@ body:
     attributes:
       label: Reggadium version
       description: The version of Reggadium installed.
-      placeholder: e.g. 1.1-beta
+      placeholder: e.g. 1.4-beta
     validations:
       required: true
   - type: textarea

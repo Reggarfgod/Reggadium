@@ -8,7 +8,7 @@ body:
     attributes:
       value: |
         ### Thanks for contributing a translation!
-        Make sure to reference the base English language file (`en_us.json`) located in `src/main/resources/assets/reggadium/lang/en_us.json` for current keys.
+        Make sure to reference the base English language file (`en_us.json`) located in `1.21.1/common/src/main/resources/assets/reggadium/lang/en_us.json` (or `1.20.1/common/src/main/resources/assets/reggadium/lang/en_us.json`) for current keys.
   - type: input
     id: locale_code
     attributes:

@@ -26,9 +26,12 @@ jobs:
       - name: Read mod version from gradle.properties
         id: mod_info
         run: |
-          VERSION=$(grep -E "^mod_version\s*=" gradle.properties | cut -d'=' -f2 | tr -d '[:space:]')
+          VERSION=$(grep -E "^version\s*=" gradle.properties | cut -d'=' -f2 | tr -d '[:space:]')
           if [ -z "$VERSION" ]; then
-            echo "::error::Could not find 'mod_version' in gradle.properties"
+            VERSION=$(grep -E "^mod_version\s*=" gradle.properties | cut -d'=' -f2 | tr -d '[:space:]')
+          fi
+          if [ -z "$VERSION" ]; then
+            echo "::error::Could not find 'version' or 'mod_version' in gradle.properties"
             exit 1
           fi
           echo "version=${VERSION}" >> $GITHUB_OUTPUT
@@ -52,7 +55,14 @@ jobs:
             echo "exists=false" >> $GITHUB_OUTPUT
           fi
 
-      - name: Set up Java 21
+      - name: Set up Java 17
+        if: steps.check_tag.outputs.exists == 'false'
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Java 21 (Default JAVA_HOME)
         if: steps.check_tag.outputs.exists == 'false'
         uses: actions/setup-java@v4
         with:
@@ -67,31 +77,37 @@ jobs:
         if: steps.check_tag.outputs.exists == 'false'
         run: chmod +x gradlew
 
-      - name: Build with Gradle
+      - name: Build all version modules with Gradle
         if: steps.check_tag.outputs.exists == 'false'
         run: |
           # Strip local developer Java home path if present
           sed -i '/^org\.gradle\.java\.home/d' gradle.properties
+
+          echo "=== Building root multi-version projects (1.20.1, 1.21.1) ==="
           ./gradlew assemble -x test --no-daemon
 
-      - name: Collect build artifacts
+      - name: Collect Subproject Artifacts
         if: steps.check_tag.outputs.exists == 'false'
         run: |
           mkdir -p release_artifacts
-          find . -path "*/build/libs/*.jar" \
+
+          # Collect built loader jars from subproject modules
+          find 1.20.1 1.21.1 -type f -path "*/build/libs/*.jar" 2>/dev/null \
             ! -name "*-sources.jar" \
             ! -name "*-javadoc.jar" \
             ! -name "*-dev.jar" \
-            ! -name "*unobf*.jar" | while read -r jar; do
+            ! -name "*unobf*.jar" \
+            ! -name "*common*.jar" | while read -r jar; do
               filename=$(basename "$jar")
-              cp -v "$jar" "release_artifacts/${filename}"
+              clean_name=$(echo "$filename" | tr ' ' '_')
+              cp -v "$jar" "release_artifacts/${clean_name}"
           done
 
           echo "=== Staged files for release ==="
           ls -lh release_artifacts/
 
           if [ -z "$(ls -A release_artifacts)" ]; then
-            echo "::error::No release artifacts found!"
+            echo "::error::No release artifacts found in build directories!"
             exit 1
           fi
 
