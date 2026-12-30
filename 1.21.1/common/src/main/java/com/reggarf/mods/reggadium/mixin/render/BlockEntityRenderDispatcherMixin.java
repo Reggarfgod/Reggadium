@@ -30,12 +30,17 @@ public abstract class BlockEntityRenderDispatcherMixin {
             return;
         }
 
-        if (ReggadiumCuller.isBeyondDistance(blockEntity.getBlockPos(), 2304.0)) {
+        BlockEntityRenderer<E> renderer = this.getRenderer(blockEntity);
+        if (renderer == null) {
+            return;
+        }
+
+        if (!ReggadiumCuller.shouldRenderOffScreen(renderer, blockEntity)
+                && ReggadiumCuller.isBeyondDistance(blockEntity.getBlockPos(), 2304.0)) {
             ci.cancel();
             return;
         }
 
-        BlockEntityRenderer<E> renderer = this.getRenderer(blockEntity);
         if (!ReggadiumCuller.isBlockEntityVisible(blockEntity, renderer)) {
             ci.cancel();
         }

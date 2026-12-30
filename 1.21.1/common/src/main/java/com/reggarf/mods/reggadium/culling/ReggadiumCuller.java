@@ -30,7 +30,9 @@ public class ReggadiumCuller {
         @Override
         protected Boolean computeValue(Class<?> type) {
             try {
-                return type.getMethod("getRenderBoundingBox", BlockEntity.class).getDeclaringClass() != BlockEntityRenderer.class;
+                Class<?> declaring = type.getMethod("getRenderBoundingBox", BlockEntity.class).getDeclaringClass();
+                return declaring != BlockEntityRenderer.class
+                        && !declaring.getName().equals("net.neoforged.neoforge.client.extensions.IBlockEntityRendererExtension");
             } catch (ReflectiveOperationException e) {
                 return Boolean.TRUE;
             }
@@ -74,14 +76,14 @@ public class ReggadiumCuller {
     }
 
     private static Frustum getFrustum() {
-        if (cachedFrustum != null) {
-            return cachedFrustum;
-        }
         Minecraft mc = Minecraft.getInstance();
         if (mc.levelRenderer != null) {
-            return ((com.reggarf.mods.reggadium.mixin.client.LevelRendererAccessor) mc.levelRenderer).reggadium$getCullingFrustum();
+            Frustum frustum = ((com.reggarf.mods.reggadium.mixin.client.LevelRendererAccessor) mc.levelRenderer).reggadium$getCullingFrustum();
+            if (frustum != null) {
+                return frustum;
+            }
         }
-        return null;
+        return cachedFrustum;
     }
 
     private static Vec3 cameraPos() {
@@ -105,29 +107,45 @@ public class ReggadiumCuller {
         return isBlockEntityVisible(be, null);
     }
 
+    @SuppressWarnings("unchecked")
+    public static boolean shouldRenderOffScreen(@Nullable BlockEntityRenderer<?> renderer, BlockEntity be) {
+        if (renderer == null || be == null) {
+            return false;
+        }
+        return ((BlockEntityRenderer<BlockEntity>) renderer).shouldRenderOffScreen(be);
+    }
+
     public static boolean isBlockEntityVisible(BlockEntity be, @Nullable BlockEntityRenderer<?> renderer) {
         if (be == null) {
             return true;
         }
 
+        if (renderer != null && shouldRenderOffScreen(renderer, be)) {
+            AABB aabb = getRenderBoundingBox(renderer, be);
+            if (aabb == null || !isFiniteBox(aabb) || isUnitBlockBox(aabb, be.getBlockPos())) {
+                return true;
+            }
+            return isAABBVisible(aabb);
+        }
+
         if (be instanceof IReggadiumCullableBlockEntity cullable) {
             byte kind = cullable.reggadium$getBoxKind();
             if (kind == KIND_UNKNOWN) {
-                if (renderer != null && CUSTOM_RENDER_BOX.get(renderer.getClass())) {
-                    kind = KIND_CUSTOM;
+                BlockState state = be.getBlockState();
+                Block block = state.getBlock();
+                if (block == Blocks.BEACON || block == Blocks.END_GATEWAY
+                        || block == Blocks.END_PORTAL || block == Blocks.STRUCTURE_BLOCK) {
+                    kind = KIND_ALWAYS_VISIBLE;
+                    cullable.reggadium$setBoxKind(kind);
+                } else if (block == Blocks.CHEST || block == Blocks.TRAPPED_CHEST) {
+                    kind = KIND_CHEST;
+                    cullable.reggadium$setBoxKind(kind);
+                } else if (renderer != null) {
+                    kind = CUSTOM_RENDER_BOX.get(renderer.getClass()) ? KIND_CUSTOM : KIND_STANDARD;
+                    cullable.reggadium$setBoxKind(kind);
                 } else {
-                    BlockState state = be.getBlockState();
-                    Block block = state.getBlock();
-                    if (block == Blocks.BEACON || block == Blocks.END_GATEWAY
-                            || block == Blocks.END_PORTAL || block == Blocks.STRUCTURE_BLOCK) {
-                        kind = KIND_ALWAYS_VISIBLE;
-                    } else if (block == Blocks.CHEST || block == Blocks.TRAPPED_CHEST) {
-                        kind = KIND_CHEST;
-                    } else {
-                        kind = KIND_STANDARD;
-                    }
+                    return isPosVisible(be.getBlockPos());
                 }
-                cullable.reggadium$setBoxKind(kind);
             }
 
             if (kind == KIND_ALWAYS_VISIBLE) {
@@ -148,39 +166,36 @@ public class ReggadiumCuller {
             }
 
             if (kind == KIND_CUSTOM) {
-                BlockState state = be.getBlockState();
-                double[] box = cullable.reggadium$getRelativeBox();
-                if (box == null || cullable.reggadium$getBoxState() != state) {
-                    if (renderer != null) {
-                        AABB aabb = getRenderBoundingBox(renderer, be);
-                        if (aabb != null) {
-                            box = new double[] {
-                                    aabb.minX - x, aabb.minY - y, aabb.minZ - z,
-                                    aabb.maxX - x, aabb.maxY - y, aabb.maxZ - z
-                            };
-                        }
-                    }
-                    if (box == null) {
-                        box = new double[] { 0.0, 0.0, 0.0, 1.0, 1.0, 1.0 };
-                    }
-                    cullable.reggadium$setRelativeBox(state, box);
+                if (renderer == null) {
+                    return isPosVisible(pos);
                 }
-                return isCubeVisible(x + box[0], y + box[1], z + box[2],
-                                     x + box[3], y + box[4], z + box[5]);
+                AABB aabb = getRenderBoundingBox(renderer, be);
+                if (aabb == null || !isFiniteBox(aabb)) {
+                    return true;
+                }
+                return isAABBVisible(aabb);
             }
         }
 
         return isPosVisible(be.getBlockPos());
     }
 
+    @SuppressWarnings("unchecked")
     private static AABB getRenderBoundingBox(BlockEntityRenderer<?> renderer, BlockEntity be) {
-        try {
-            java.lang.reflect.Method m = renderer.getClass().getMethod("getRenderBoundingBox", BlockEntity.class);
-            return (AABB) m.invoke(renderer, be);
-        } catch (Throwable ignored) {
-            BlockPos pos = be.getBlockPos();
-            return new AABB(pos);
-        }
+        return ((BlockEntityRenderer<BlockEntity>) renderer).getRenderBoundingBox(be);
+    }
+
+    private static boolean isFiniteBox(AABB box) {
+        return Double.isFinite(box.minX) && Double.isFinite(box.minY) && Double.isFinite(box.minZ)
+                && Double.isFinite(box.maxX) && Double.isFinite(box.maxY) && Double.isFinite(box.maxZ);
+    }
+
+    private static boolean isUnitBlockBox(AABB box, BlockPos pos) {
+        int x = pos.getX();
+        int y = pos.getY();
+        int z = pos.getZ();
+        return box.minX >= x && box.minY >= y && box.minZ >= z
+                && box.maxX <= x + 1.0 && box.maxY <= y + 1.0 && box.maxZ <= z + 1.0;
     }
 
     public static boolean isPosVisible(BlockPos pos) {
