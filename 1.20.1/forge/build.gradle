@@ -55,7 +55,28 @@ repositories {
         dirs 'libs'
     }
     mavenCentral()
-    maven { url = "https://maven.minecraftforge.net/" }
+    def forgeMirror = maven {
+        name = "Forge CreeperHost Mirror"
+        url = "https://maven.creeperhost.net/"
+        content {
+            includeGroupAndSubgroups "net.minecraftforge"
+            includeGroupAndSubgroups "cpw.mods"
+            includeGroupAndSubgroups "de.oceanlabs"
+            includeGroupAndSubgroups "net.jodah"
+            includeGroupAndSubgroups "org.mcmodlauncher"
+        }
+        metadataSources {
+            mavenPom()
+            ignoreGradleMetadataRedirection()
+        }
+    }
+    def loomForge = findByName("Forge")
+    if (loomForge instanceof MavenArtifactRepository) {
+        loomForge.artifactUrls("https://maven.creeperhost.net/")
+        int forgeIndex = indexOf(loomForge)
+        remove(forgeMirror)
+        add(forgeIndex, forgeMirror)
+    }
     maven { url = "https://api.modrinth.com/maven" }
     maven {
         name = "Create Mod Maven"
